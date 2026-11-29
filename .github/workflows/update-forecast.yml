@@ -2,10 +2,10 @@ name: Update forecast
 
 on:
   schedule:
-    # Target: about 11:00, 17:00 and 19:00 Israel time. GitHub cron runs in UTC and Israel moves between
-    # UTC+2 and UTC+3, so both possible UTC times are scheduled and the "Check time" step skips the wrong one.
-    # Starting 20 minutes early leaves room for GitHub's usual scheduling delay.
-    - cron: '40 7,8,13,14,15,16 * * *'
+    # Target: about 11:00, 17:00 and 19:00 Israel time. GitHub often starts scheduled runs hours late or
+    # drops them, so the workflow wakes every hour and scripts/due.mjs fetches only when an update is due
+    # (a slot has passed since the last fetch). A late run still updates; extra wake-ups just skip.
+    - cron: '23 * * * *'
   workflow_dispatch:
   # On pull requests the fetch runs as a test only; nothing is committed.
   pull_request:
@@ -22,17 +22,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Check time
+      - uses: actions/checkout@v4
+      - name: Check whether an update is due
         id: when
         run: |
-          now=$(TZ=Asia/Jerusalem date +%H%M); now=$((10#$now))
-          if [ "${{ github.event_name }}" != "schedule" ] || { [ $now -ge 1030 ] && [ $now -lt 1130 ]; } || { [ $now -ge 1630 ] && [ $now -lt 1730 ]; } || { [ $now -ge 1830 ] && [ $now -lt 1930 ]; }; then
-            echo "run=yes" >> "$GITHUB_OUTPUT"
-          else
-            echo "Israel time is $now; this is the other daylight-saving slot, skipping."; echo "run=no" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/checkout@v4
-        if: steps.when.outputs.run == 'yes'
+          if [ "${{ github.event_name }}" != "schedule" ]; then echo "run=yes" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "run=$(node scripts/due.mjs)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         if: steps.when.outputs.run == 'yes'
         with:
@@ -57,7 +52,9 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/data.json
           git commit -m "Update forecast data"
-          git push
+          # If main moved while the fetch ran (e.g. a merged pull request), replay on top instead of failing.
+          for i in 1 2 3; do git pull --rebase --quiet && git push && exit 0; sleep 10; done
+          exit 1
       - name: Report repeated source failures
         if: steps.when.outputs.run == 'yes' && (steps.fetch.outcome == 'failure')
         run: |
