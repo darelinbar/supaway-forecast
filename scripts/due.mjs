@@ -2,13 +2,14 @@
 // GitHub often starts scheduled runs late (sometimes by hours) or drops them, so the workflow wakes many times
 // a day (and an outside timer can trigger it too). This check fetches whenever an update slot has passed since
 // the last fetch, and retries sooner if a source failed last time. Extra wake-ups simply skip.
-// Slots (Israel time): about 11:00, 17:00 and 19:00, each opening 30 minutes early.
+// Slots (Israel time): about 06:00 and 09:00 (today's forecast), 11:00, 14:00, 17:00, 19:00 and 21:00 (tomorrow's),
+// each opening 30 minutes early.
 import { readFile } from 'node:fs/promises';
 
-const SLOTS = ['10:30', '16:30', '18:30'];
+const SLOTS = ['05:30', '08:30', '10:30', '13:30', '16:30', '18:30', '20:30'];
 const LAST_CALL = '23:30'; // after this, "tomorrow" would already mean the day after, so wait for the morning
 const RETRY_MIN = 30;      // a run where a source failed (backup or earlier copy shown) is retried after this many minutes
-const ALERT_AFTER_MIN = 120, ALERT_UNTIL_MIN = 180; // fail the run (GitHub emails the owner) in this window only
+const ALERT_AFTER_MIN = 120, ALERT_UNTIL_MIN = 180; // minutes after a missed slot: fail the run (GitHub emails the owner) in this window only
 
 const parts = (d) => Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
@@ -33,8 +34,8 @@ const open = slot !== null && time < LAST_CALL;
 const missed = open && last < slot;
 const partial = open && data && ['gosurf', 'windguru'].some(k => !data[k]?.ok || data[k]?.kept) && (now - lastMs) / 60000 >= RETRY_MIN;
 const due = missed || partial;
-// Overdue since the first slot of the day with still no fresh data: worth an email, but only within a short window.
-const late = open && last < `${today} ${SLOTS[0]}` ? mins(time) - mins(SLOTS[0]) : -1;
+// Still no fresh data since the latest slot: worth an email, but only within a short window.
+const late = missed ? mins(time) - mins(slotT) : -1;
 const alert = late >= ALERT_AFTER_MIN && late < ALERT_UNTIL_MIN;
 console.error(`Israel time ${nowS}, last fetch ${last}, latest slot ${slot ?? 'none yet today'} -> ${due ? (missed ? 'fetch' : 'retry failed source') : 'skip'}${alert ? ' (overdue, will alert if the fetch fails)' : ''}`);
 console.log(`run=${due ? 'yes' : 'no'}`);

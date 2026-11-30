@@ -1,4 +1,4 @@
-// Pulls tomorrow's forecast for Beit Yanai / Michmoret and writes docs/data.json.
+// Pulls the forecast (today's in the early morning, otherwise tomorrow's) for Beit Yanai / Michmoret and writes docs/data.json.
 // Waves: GoSurf. Wind: Windguru. Open-Meteo is used only as a labelled backup when one of them fails.
 // Surfline was dropped: it refuses automated requests (HTTP 403).
 import { chromium } from 'playwright';
@@ -13,7 +13,10 @@ const OUT = new URL('../docs/data.json', import.meta.url);
 
 const ymd = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d); // 2026-11-28
 const now = new Date();
-const target = ymd(new Date(now.getTime() + 24 * 3600 * 1000));
+// Morning updates (before 10:30 Israel time) refresh today's forecast, for groups going out this morning.
+// From 10:30 on, the page shows tomorrow's forecast.
+const hmIL = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
+const target = hmIL < '10:30' ? ymd(now) : ymd(new Date(now.getTime() + 24 * 3600 * 1000));
 const [Y, M, D] = target.split('-');
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 

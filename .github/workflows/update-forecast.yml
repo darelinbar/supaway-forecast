@@ -2,11 +2,11 @@ name: Update forecast
 
 on:
   schedule:
-    # Target: about 11:00, 17:00 and 19:00 Israel time. GitHub starts scheduled runs late or drops most of them
-    # (on Nov 29-30 only 2 of 15 hourly wake-ups ran), so the workflow wakes often and scripts/due.mjs fetches only
-    # when an update is due. Extra wake-ups take a few seconds and skip. Times are UTC, off the busy :00 minute.
-    - cron: '4-59/10 7-18 * * *'   # every 10 minutes, 09:00-21:00 Israel winter time (10:00-22:00 summer)
-    - cron: '37 19-21 * * *'       # hourly in the evening, until the 23:30 cut-off
+    # The page updates about 7 times a day (Israel time): 06:00, 09:00, 11:00, 14:00, 17:00, 19:00, 21:00.
+    # GitHub starts scheduled runs late or drops most of them (on Nov 29-30 only 2 of 15 hourly wake-ups ran),
+    # so the workflow knocks every 15 minutes and scripts/due.mjs fetches only when one of those updates is due.
+    # A knock that finds nothing due ends in a few seconds. Times are UTC, off the busy :00 minute.
+    - cron: '7-59/15 2-21 * * *'   # 04:00-23:59 Israel winter time (05:00-00:59 summer)
   workflow_dispatch:
     # An outside timer (e.g. cron-job.org) can call this with force=false, so it only fetches when due.
     # Pressing "Run workflow" in GitHub keeps the default and always fetches.
