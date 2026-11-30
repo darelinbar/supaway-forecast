@@ -75,23 +75,26 @@ async function main() {
   let previous = null;
   try { previous = JSON.parse(await readFile(OUT, 'utf8')); } catch {}
 
+  const keep = (k) => previous?.date === target && previous?.[k]?.ok ? { ...previous[k], kept: previous[k].kept || previous.generatedAt } : null;
   const data = {
     generatedAt: now.toISOString(),
     date: target,
     sunrise: om?.sunrise || previous?.sunrise || '06:20',
     sunset: om?.sunset || previous?.sunset || '16:35',
-    gosurf: gosurf || { ok: false },
-    windguru: wg || { ok: false },
+    // If a source fails now but an earlier run today already got it for the same date, keep that good copy.
+    gosurf: gosurf || keep('gosurf') || { ok: false },
+    windguru: wg || keep('windguru') || { ok: false },
     backup: om ? { wind: om.wind, waves: om.waves } : null,
   };
-  const failed = ['gosurf', 'windguru'].filter(k => !data[k].ok);
+  const fresh = { gosurf: !!gosurf, windguru: !!wg };
+  const failed = ['gosurf', 'windguru'].filter(k => !fresh[k]);
   if (failed.length === 2 && !om) throw new Error('All sources failed, keeping previous data.json');
-  // Count consecutive failed runs per source (3 runs a day). After about 2 days, fail the job so GitHub emails the owner.
-  data.failStreak = Object.fromEntries(['gosurf', 'windguru'].map(k => [k, data[k].ok ? 0 : ((previous?.failStreak?.[k]) || 0) + 1]));
+  // Consecutive failed fetches per source, for the log.
+  data.failStreak = Object.fromEntries(['gosurf', 'windguru'].map(k => [k, fresh[k] ? 0 : ((previous?.failStreak?.[k]) || 0) + 1]));
   await writeFile(OUT, JSON.stringify(data, null, 1));
-  log('wrote data.json; failed sources:', failed.join(', ') || 'none');
-  const stuck = Object.entries(data.failStreak).filter(([, n]) => n >= 6).map(([k]) => k);
-  if (stuck.length) { console.error(`Sources failing for ~2 days: ${stuck.join(', ')} (page is using the Open-Meteo backup)`); process.exitCode = 1; }
+  log('wrote data.json; failed now:', failed.join(', ') || 'none', '; kept from earlier today:', failed.filter(k => data[k].ok).join(', ') || 'none');
+  // A source missing from the page entirely (no earlier copy either) fails the step, so a retry follows and alerts can fire.
+  if (failed.some(k => !data[k].ok)) process.exitCode = 1;
 }
 
 main().catch(e => { console.error(e); process.exit(1); });

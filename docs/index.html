@@ -60,6 +60,7 @@ h2{font-size:24px;margin:0 0 16px;line-height:1.2;font-weight:800}
 .why li{margin-bottom:8px}
 .note{font-size:14px;color:var(--muted)}
 .warn{background:#d99a00;color:#111;border-radius:12px;padding:10px 14px;margin:0 0 14px;font-weight:700}.warn[hidden]{display:none}
+.warn.calm{background:transparent;color:inherit;border:1px solid rgba(255,255,255,.3);font-weight:400;font-size:15px}.warn a{color:inherit}
 .bk{display:inline-block;font-size:12px;background:var(--soft);border-radius:6px;padding:1px 7px;margin-inline-start:6px;color:var(--muted)}
 .foot{background:#000;color:#bbb;font-size:13px;text-align:center;padding:18px 16px}
 @media(max-width:760px){.hours{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -180,7 +181,11 @@ function render(D){
   const dateTxt=new Intl.DateTimeFormat('he-IL',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(D.date+'T12:00:00Z'));
   $('date').textContent=`${dateTxt} · תחזית בית ינאי`;
   const todayIL=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jerusalem'}).format(new Date());
-  if(D.date<=todayIL){$('warn').hidden=false;$('warn').textContent=`שימו לב: התחזית הזו היא ל${dateTxt}, והיא לא התעדכנה מאז. כנראה שהעדכון האוטומטי נכשל.`}
+  // The next day's forecast is fetched from about 11:00. Before that, showing today's forecast is normal, not a fault.
+  const nowIL=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jerusalem',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
+  const w=$('warn'),links='<a href="https://www.gosurf.co.il/forecast/beit-yanai">GoSurf</a> ו־<a href="https://www.windguru.cz/771">Windguru</a>';
+  if(D.date===todayIL&&nowIL<'13:00'){w.hidden=false;w.className='warn calm';w.textContent=`זו התחזית להיום, ${dateTxt}. התחזית למחר תופיע כאן בסביבות 11:00.`}
+  else if(D.date<=todayIL){w.hidden=false;w.innerHTML=`התחזית למחר עוד לא הגיעה, ולכן מוצגת התחזית ל${esc(dateTxt)}. המערכת ממשיכה לנסות לבד כל כמה דקות. בינתיים אפשר לבדוק ישירות ב־${links}.`}
 }
 fetch('data.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(render).catch(e=>{$('date').textContent='לא הצלחתי לטעון את התחזית. נסו לרענן בעוד כמה דקות.';console.error(e)});
 }
