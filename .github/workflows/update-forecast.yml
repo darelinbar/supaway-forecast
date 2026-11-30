@@ -2,11 +2,19 @@ name: Update forecast
 
 on:
   schedule:
-    # Target: about 11:00, 17:00 and 19:00 Israel time. GitHub often starts scheduled runs hours late or
-    # drops them, so the workflow wakes every hour and scripts/due.mjs fetches only when an update is due
-    # (a slot has passed since the last fetch). A late run still updates; extra wake-ups just skip.
-    - cron: '23 * * * *'
+    # The page updates about 7 times a day (Israel time): 06:00, 09:00, 11:00, 14:00, 17:00, 19:00, 21:00.
+    # GitHub starts scheduled runs late or drops most of them (on Nov 29-30 only 2 of 15 hourly wake-ups ran),
+    # so the workflow knocks every 15 minutes and scripts/due.mjs fetches only when one of those updates is due.
+    # A knock that finds nothing due ends in a few seconds. Times are UTC, off the busy :00 minute.
+    - cron: '7-59/15 2-21 * * *'   # 04:00-23:59 Israel winter time (05:00-00:59 summer)
   workflow_dispatch:
+    # An outside timer (e.g. cron-job.org) can call this with force=false, so it only fetches when due.
+    # Pressing "Run workflow" in GitHub keeps the default and always fetches.
+    inputs:
+      force:
+        description: 'Fetch even if not due'
+        type: boolean
+        default: true
   # On pull requests the fetch runs as a test only; nothing is committed.
   pull_request:
 
@@ -26,8 +34,9 @@ jobs:
       - name: Check whether an update is due
         id: when
         run: |
-          if [ "${{ github.event_name }}" != "schedule" ]; then echo "run=yes" >> "$GITHUB_OUTPUT"; exit 0; fi
-          echo "run=$(node scripts/due.mjs)" >> "$GITHUB_OUTPUT"
+          out=$(node scripts/due.mjs)
+          if [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ inputs.force }}" = "true" ]; then out=$(echo "$out" | sed 's/^run=.*/run=yes/'); fi
+          echo "$out" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         if: steps.when.outputs.run == 'yes'
         with:
@@ -55,8 +64,9 @@ jobs:
           # If main moved while the fetch ran (e.g. a merged pull request), replay on top instead of failing.
           for i in 1 2 3; do git pull --rebase --quiet && git push && exit 0; sleep 10; done
           exit 1
-      - name: Report repeated source failures
+      - name: Report failure
         if: steps.when.outputs.run == 'yes' && (steps.fetch.outcome == 'failure')
         run: |
-          echo "The fetch step failed. Check the log above; the page keeps showing the last data or the Open-Meteo backup."
-          exit 1
+          echo "The fetch did not get every source. The page keeps the last good data (or the Open-Meteo backup) and the next wake-up retries."
+          # Fail the run (GitHub then emails the owner) only for a manual run, or when the day's update is over two hours late.
+          if [ "${{ steps.when.outputs.alert }}" = "yes" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then exit 1; fi
