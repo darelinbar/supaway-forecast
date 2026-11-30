@@ -195,9 +195,16 @@ function render(D){
   $('sub').textContent=`תחזית חתירה${past?'':forToday?' להיום':' למחר'} · חוף מכמורת`;
   $('sessH').textContent=past?`הסשנים של ${dateTxt}`:forToday?'הסשנים של היום':'הסשנים של מחר';
   const w=$('warn'),links='<a href="https://www.gosurf.co.il/forecast/beit-yanai">GoSurf</a> ו־<a href="https://www.windguru.cz/771">Windguru</a>';
-  // A real delay: the page still shows a past day, or today's forecast long after tomorrow's should have arrived
-  // (the system retries every 15 minutes, so three hours late means something is actually wrong).
-  if(D.date<todayIL||(forToday&&nowIL>='13:30')){w.hidden=false;w.innerHTML=`התחזית למחר מתעכבת, ולכן מוצגת התחזית ל${esc(dateTxt)}. המערכת ממשיכה לנסות לבד. בינתיים אפשר לבדוק ישירות ב־${links}.`}
+  // Warn whenever a scheduled update is missing: find the latest update time whose grace hour has passed,
+  // and check that the data was fetched after that update's window opened (30 minutes before it).
+  // The grace hour covers GitHub's usual delays, so the note appears only when an update really did not arrive.
+  const SLOT_TIMES=['06:00','09:00','11:00','14:00','17:00','19:00','21:00'],GRACE=60,EARLY=30;
+  const hmAdd=(hm,m)=>{const t=+hm.slice(0,2)*60+ +hm.slice(3)+m;return pad(Math.floor(t/60))+':'+pad(t%60)};
+  const nowS=`${todayIL} ${nowIL}`,genS=`${genDay} ${genHM}`;
+  let slotDue=null;
+  for(const day of [yesterdayIL,todayIL])for(const t of SLOT_TIMES)if(`${day} ${hmAdd(t,GRACE)}`<=nowS)slotDue={day,t};
+  const missed=slotDue&&genS<`${slotDue.day} ${hmAdd(slotDue.t,-EARLY)}`;
+  if(missed){w.hidden=false;w.innerHTML=`שימו לב: העדכון של ${slotDue.day===todayIL?'':'אתמול ב־'}${slotDue.t} לא הגיע. מה שמוצג כאן עודכן לאחרונה ${esc(genWhen)}${forToday||past?`, וזו התחזית ל${esc(dateTxt)}`:''}. המערכת ממשיכה לנסות לבד. בינתיים אפשר לבדוק ישירות ב־${links}.`}
   else if(forToday){w.hidden=false;w.className='warn calm';w.textContent=`זו התחזית להיום, ${dateTxt}. התחזית למחר תופיע כאן בסביבות 11:00.`}
 }
 fetch('data.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(render).catch(e=>{$('date').textContent='לא הצלחתי לטעון את התחזית. נסו לרענן בעוד כמה דקות.';console.error(e)});
