@@ -37,14 +37,21 @@ jobs:
           out=$(node scripts/due.mjs)
           if [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ inputs.force }}" = "true" ]; then out=$(echo "$out" | sed 's/^run=.*/run=yes/'); fi
           echo "$out" | tee -a "$GITHUB_OUTPUT"
+      - name: Check whether the daily phone alert is due
+        id: alert
+        # Once a day from 19:30 Israel time (see scripts/notify.mjs). On pull requests it runs as a dry test.
+        run: |
+          out=$(node scripts/notify.mjs --check)
+          if [ "${{ github.event_name }}" = "pull_request" ]; then out=notify=yes; fi
+          echo "$out" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
-        if: steps.when.outputs.run == 'yes'
+        if: steps.when.outputs.run == 'yes' || steps.alert.outputs.notify == 'yes'
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
-        if: steps.when.outputs.run == 'yes'
+        if: steps.when.outputs.run == 'yes' || steps.alert.outputs.notify == 'yes'
       - run: npx playwright install --with-deps chromium
-        if: steps.when.outputs.run == 'yes'
+        if: steps.when.outputs.run == 'yes' || steps.alert.outputs.notify == 'yes'
       - name: Fetch forecast
         if: steps.when.outputs.run == 'yes'
         id: fetch
@@ -53,13 +60,21 @@ jobs:
       - name: Show fetched data
         if: steps.when.outputs.run == 'yes'
         run: head -c 3000 docs/data.json
+      - name: Send daily phone alert
+        if: steps.alert.outputs.notify == 'yes'
+        # Waits for the evening update (up to 21:00), sends once, and records the day in notify-state.json.
+        run: node scripts/notify.mjs ${{ github.event_name == 'pull_request' && '--dry' || '' }}
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        continue-on-error: true
       - name: Commit new data
-        if: steps.when.outputs.run == 'yes' && (github.event_name != 'pull_request')
+        if: (steps.when.outputs.run == 'yes' || steps.alert.outputs.notify == 'yes') && (github.event_name != 'pull_request')
         run: |
-          if git diff --quiet docs/data.json; then echo "no change"; exit 0; fi
+          files=$(ls docs/data.json notify-state.json 2>/dev/null)
+          if [ -z "$(git status --porcelain -- $files)" ]; then echo "no change"; exit 0; fi
           git config user.name "forecast-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/data.json
+          git add -- $files
           git commit -m "Update forecast data"
           # If main moved while the fetch ran (e.g. a merged pull request), replay on top instead of failing.
           for i in 1 2 3; do git pull --rebase --quiet && git push && exit 0; sleep 10; done
